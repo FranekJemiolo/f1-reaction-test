@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>F1 Reaction Start Test</title>
+
+<script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+
+<style>
+body {
+ background: #0f0f12;
+ color: white;
+ font-family: Arial;
+ text-align: center;
+ padding-top: 40px;
+}
+
+.lights {
+ display: flex;
+ justify-content: center;
+ gap: 10px;
+ margin: 40px 0;
+}
+
+.light {
+ width: 40px;
+ height: 40px;
+ border-radius: 50%;
+ background: #330000;
+ transition: background 0.1s;
+}
+
+.on { background: red; }
+.go { background: lime; }
+
+button {
+ padding: 12px 18px;
+ margin: 10px;
+ font-size: 16px;
+ cursor: pointer;
+ background: #1a1a1e;
+ color: white;
+ border: 1px solid #333;
+}
+
+button:hover {
+ background: #2a2a2e;
+}
+
+button:disabled {
+ opacity: 0.5;
+ cursor: not-allowed;
+}
+
+#card {
+ margin-top: 20px;
+ padding: 20px;
+ display: inline-block;
+ border: 1px solid #333;
+ background: #111;
+ min-width: 300px;
+}
+
+.share-buttons {
+ margin-top: 20px;
+}
+</style>
+</head>
+
+<body>
+
+<h1>🏎️ F1 Reaction Start Test</h1>
+
+<div class="lights">
+ <div class="light" id="l1"></div>
+ <div class="light" id="l2"></div>
+ <div class="light" id="l3"></div>
+ <div class="light" id="l4"></div>
+ <div class="light" id="l5"></div>
+</div>
+
+<button id="start">Start</button>
+<button id="react" disabled>REACT</button>
+
+<div id="card">
+ <h2>Result</h2>
+ <div id="result">-</div>
+</div>
+
+<div class="share-buttons">
+ <button onclick="shareLink()">🔗 Share Link</button>
+ <button onclick="shareImage()">🖼️ Share Image</button>
+</div>
+
+<script>
+const lights = document.querySelectorAll(".light");
+const startBtn = document.getElementById("start");
+const reactBtn = document.getElementById("react");
+const resultEl = document.getElementById("result");
+
+let startTime = 0;
+let canReact = false;
+let lastResult = null;
+let audioCtx;
+
+function resetLights(){
+ lights.forEach(l => l.className = "light");
+}
+
+function sleep(ms){ return new Promise(r => setTimeout(r, ms)); }
+
+function rating(ms){
+ if(ms < 180) return "🟢 Unreal reflex";
+ if(ms < 230) return "🟢 F1-level start";
+ if(ms < 280) return "🟡 Fast human";
+ if(ms < 350) return "🟠 Average";
+ return "🔴 Slow start";
+}
+
+// AUDIO SYSTEM
+function initAudio(){
+ if(!audioCtx){
+   audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+ }
+}
+
+function playEngineHum(){
+ initAudio();
+
+ const osc = audioCtx.createOscillator();
+ const gain = audioCtx.createGain();
+
+ osc.type = "sawtooth";
+ osc.frequency.value = 60;
+
+ gain.gain.value = 0.03;
+
+ osc.connect(gain);
+ gain.connect(audioCtx.destination);
+
+ osc.start();
+
+ // slow ramp up (tension build)
+ osc.frequency.exponentialRampToValueAtTime(140, audioCtx.currentTime + 3);
+
+ setTimeout(() => {
+   osc.stop();
+ }, 3000);
+}
+
+function playGoSound(){
+ initAudio();
+
+ const osc = audioCtx.createOscillator();
+ const gain = audioCtx.createGain();
+
+ osc.type = "square";
+ osc.frequency.value = 880;
+
+ gain.gain.value = 0.1;
+
+ osc.connect(gain);
+ gain.connect(audioCtx.destination);
+
+ osc.start();
+
+ gain.gain.exponentialRampToValueAtTime(
+   0.0001,
+   audioCtx.currentTime + 0.2
+ );
+
+ osc.stop(audioCtx.currentTime + 0.25);
+}
+
+async function runLights(){
+ resetLights();
+ canReact = false;
+ reactBtn.disabled = true;
+
+ startBtn.disabled = true;
+
+ // base rhythm + jitter per light
+ for(let i=0;i<lights.length;i++){
+
+   const base = 250 + Math.random()*700;
+   const jitter = (Math.random() - 0.5) * 300; // ±150ms
+
+   await sleep(base + jitter);
+
+   lights[i].classList.add("on");
+
+   // subtle "uncertainty delay" before next light
+   if(Math.random() < 0.2){
+     await sleep(150 + Math.random()*400); // stutter feel
+   }
+ }
+
+ await sleep(800 + Math.random()*2000);
+
+ lights.forEach(l => l.classList.add("go"));
+
+ playGoSound();
+
+ startTime = performance.now();
+ canReact = true;
+ reactBtn.disabled = false;
+}
+
+reactBtn.onclick = () => {
+ if(!canReact){
+   resultEl.textContent = "❌ False start!";
+   lastResult = { text: "False start", ms: null };
+   return;
+ }
+
+ const rt = performance.now() - startTime;
+ canReact = false;
+ reactBtn.disabled = true;
+
+ const text = `${rt.toFixed(0)} ms — ${rating(rt)}`;
+ resultEl.textContent = text;
+
+ lastResult = { ms: rt.toFixed(0), text };
+
+ startBtn.disabled = false;
+};
+
+startBtn.onclick = async () => {
+ playEngineHum();
+ await runLights();
+};
+
+// SHARE LINK
+function shareLink(){
+ const url = new URL(window.location);
+ if(lastResult?.ms){
+   url.searchParams.set("ms", lastResult.ms);
+ } else {
+   url.searchParams.set("ms", "false");
+ }
+ navigator.clipboard.writeText(url.toString());
+ alert("Link copied!");
+}
+
+// SHARE IMAGE
+async function shareImage(){
+ const card = document.getElementById("card");
+ const canvas = await html2canvas(card);
+
+ const a = document.createElement("a");
+ a.download = "f1-reaction.png";
+ a.href = canvas.toDataURL();
+ a.click();
+}
+
+// LOAD FROM LINK
+const p = new URLSearchParams(location.search);
+if(p.has("ms")){
+ const v = p.get("ms");
+ if(v !== "false"){
+   resultEl.textContent = `${v} ms — ${rating(Number(v))}`;
+ } else {
+   resultEl.textContent = "❌ False start (shared result)";
+ }
+}
+</script>
+
+</body>
+</html>
